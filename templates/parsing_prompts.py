@@ -1,5 +1,5 @@
 # Scene description
-scene_desc_question = "What’s in this image? Describe the most distinctive feature for different people or objects in same category."
+scene_desc_question = "What's in this image? Describe the most distinctive feature for different people or objects in same category."
 
 # Question to construct scene graphs
 construct_sg_question='''Now you are given a task to build a scene graph from an input image. I will provide you some examples.

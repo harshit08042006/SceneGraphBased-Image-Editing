@@ -181,6 +181,11 @@ def initialize_ground_sam_models(device):
 
 def construct_node_masks(image_path, basic_SG_path, out_dir = "outputs"):
     input_image = Image.open(image_path)
+    input_image=input_image.convert("RGB")
+    print(input_image.size)
+    print(input_image.mode)
+    if input_image is None:
+        print("Error: The image failed to load! Check the file path and permissions.")
     with open(basic_SG_path) as f:
         basic_SG = json.load(f)
         
@@ -190,6 +195,8 @@ def construct_node_masks(image_path, basic_SG_path, out_dir = "outputs"):
     # objects to detect
     objects_to_seg = basic_SG['objects']
     input_image = np.array(input_image)
+    
+    
     
     # initialize model
     with torch.no_grad():
@@ -205,6 +212,7 @@ def construct_node_masks(image_path, basic_SG_path, out_dir = "outputs"):
         Image.fromarray(mask).save(save_name)
 
     # visualize the mask
+    print("input_image shape in const_node_masks: ", input_image.shape)
     seg_vis_image = overlay_masks_detectron_style(input_image, masks)
     save_name = os.path.join(out_dir, "initial_seg.png")
     seg_vis_image.save(save_name)

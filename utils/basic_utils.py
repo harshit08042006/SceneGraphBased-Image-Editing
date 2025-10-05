@@ -173,7 +173,12 @@ def overlay_masks_detectron_style(image, masks):
 
         # Create a colored mask
         colored_mask = np.zeros_like(image)
-        colored_mask[mask_resized == 255] = color  # Assuming mask is binary
+        print("image shape: ", image.shape)
+        print("colored_mask shape:", colored_mask.shape)
+        print("color shape:", np.array(color).shape)
+        print("mask_resized shape:", mask_resized.shape)
+        colored_mask[mask_resized == 255] = color
+          # Assuming mask is binary
 
         # Blend the mask into the image
         image = cv2.addWeighted(image, 1.0, colored_mask, 0.4, 0)

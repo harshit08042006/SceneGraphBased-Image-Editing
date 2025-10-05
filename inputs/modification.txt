@@ -1,4 +1,1 @@
-Add an object: 'teddy bear'. Add tuple: ['teddy bear' -> on -> 'book']
-Remove: 'potted plant'
-Replace 'book' by 'hat'
-Modify a relationship: from ['sunglasses' -> resting on -> 'wooden surface'] to ['sunglasses' -> on -> 'book']
+Modify a relationship: from ['orange tabby cat' -> 'beside' -> 'potted plant on left'] to ['orange tabby cat' -> 'in front of' -> 'potted plant on left']

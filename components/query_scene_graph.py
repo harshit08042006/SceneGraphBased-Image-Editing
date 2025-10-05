@@ -2,6 +2,7 @@
 from utils.LLM.gpt_utils import Chat_w_Vision, Chat
 from PIL import Image
 import json
+import re
 
 def extract_SG_answer(text):
     import re
@@ -75,6 +76,7 @@ def construct_node_desc(image_path, basic_SG_path):
     # classify nodes into three categories: Animate object(0), Non-Animate object(1), Background object(2).
     text = classify_template + str(basic_SG["objects"]) + "\noutputs: "
     result = Chat().ask_GPT(text)
+    print(result)
     node_types = [res.strip() for res in result.strip()[1:-1].split(",")]
     
     count = 0
@@ -95,6 +97,7 @@ def construct_node_desc(image_path, basic_SG_path):
             count -= 1
 
         descs.append(response)
+        print("hello"+response)
         alias.append(name_alias)
         count += 1
 

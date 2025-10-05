@@ -101,7 +101,7 @@ def prepare_prompt_question(gen_objects, edit_info, relationships):
     question = question + text_input
     return question
 
-def extract_edit(s):
+def extract_edit(s, sg_dict=None):
     if s.startswith("Add"):
         pattern = "Add an object: '(.*?)'. Add tuple: \['(.*?)' -> (.*?) -> '(.*?)'\]"
         match = re.search(pattern, s)
@@ -116,6 +116,13 @@ def extract_edit(s):
         pattern = "Remove: '(.*)'"
         match = re.search(pattern, s)
         remove_object = match.group(1)
+
+        llm = Chat()
+        res = llm.ask_GPT("I am giving you a list of objects, return the object from the list which closely resembles "+ remove_object+
+        "\n Here is the list of objects: "+str(sg_dict["objects"])+
+        "\n Give only one word answer (You are not allowed to write anything else other than the name of the object from the list)")
+        remove_object = res
+
         info = {
             "operation": "remove",
             "rm_object": remove_object,
@@ -125,6 +132,14 @@ def extract_edit(s):
         match = re.search(pattern, s)
         replace_src_object = match.group(1).strip()
         replace_tgt_object = match.group(2).strip()
+
+        llm = Chat()
+        res = llm.ask_GPT("I am giving you a list of objects, return the object from the list which closely resembles "+ replace_src_object+
+        "\n Here is the list of objects: "+str(sg_dict["objects"])+
+        "\n Give only one word answer (You are not allowed to write anything else other than the name of the object from the list)")
+        replace_src_object = res
+
+        
         info = {
             "operation": "replace",
             "replace_src_object": replace_src_object,
@@ -165,6 +180,8 @@ def update_scene_graph(sg_dict, operation, edit_info, box_updated):
     elif operation == "replace":
         replace_src_object = edit_info["replace_src_object"]
         replace_tgt_object = edit_info["replace_tgt_object"]
+        
+        print("Scene graph making "+ replace_src_object+ " "+ replace_tgt_object)
         for i, (s, _ ,o) in enumerate(sg_dict["tuples"]):
             if s == replace_src_object:
                 sg_dict["tuples"][i][0] = replace_tgt_object
@@ -228,8 +245,10 @@ def get_edit_execute(edit_info, gen_objects, prompt, update_sg):
     if operation == "add":
         remove_objects = []
     elif operation == "remove":
+        
         remove_objects = [edit_info["rm_object"]]
     elif operation == "replace":
+        print("In get_edit_execute and replace")
         remove_objects = [edit_info["replace_src_object"]]
     elif operation == "edit_edge":
         remove_objects = gen_objects
@@ -274,7 +293,7 @@ def construct_edits(sg_path, mod_txt, out_dir):
         modis = f.read().splitlines()
         
     for mod_num, mod in enumerate(modis):
-        edit_info = extract_edit(mod)
+        edit_info = extract_edit(mod, sg_dict)
         operation = edit_info["operation"]
         if operation != "remove":
             # Update box
@@ -282,9 +301,11 @@ def construct_edits(sg_path, mod_txt, out_dir):
             box_proposal_chats = Chat()
             response = box_proposal_chats.ask_GPT(question, show_chats=True)
             box_updates = json.loads(box_proposal_chats.ask_GPT(TO_JSON))
+            print(box_updates)
 
             # Update scene graph
             update_sg = update_scene_graph(copy.deepcopy(sg_dict), operation, edit_info, box_updates)
+            print(update_sg)
 
             # Determine generate objects: (For 'add object' or 'modify relationship', it might introduce new interaction, generate both objects in this new relationship)
             gen_objects = list(box_updates.keys())
@@ -297,6 +318,8 @@ def construct_edits(sg_path, mod_txt, out_dir):
             # Obtain generate prompt
             question = prepare_prompt_question(gen_objects, edit_info, update_sg["tuples"])
             prompt = Chat().ask_GPT(question, show_chats=True)
+
+            print(gen_objects)
 
             edit_execute = get_edit_execute(edit_info, gen_objects, prompt, update_sg)
         else:

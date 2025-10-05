@@ -14,6 +14,29 @@ from utils.basic_utils import enlarge_bbox
 from utils.Segment.seg_utils import segment
 import torch.nn.functional as F
 
+from torchvision import transforms
+
+
+def load_specific_object_latent(pipeline, object_path, fg_blend_mask, device):
+    """
+    Load a given image object, resize it to match fg_blend_mask, and convert to latent.
+    """
+    obj_img = Image.open(object_path).convert("RGB")
+    # resize to match mask spatial dimensions (H, W)
+    obj_img = obj_img.resize((fg_blend_mask.shape[-1], fg_blend_mask.shape[-2]))
+    
+    # convert to tensor [-1,1]
+    transform = transforms.Compose([
+        transforms.ToTensor(),
+        transforms.Normalize([0.5]*3, [0.5]*3)
+    ])
+    obj_tensor = transform(obj_img).unsqueeze(0).to(device, dtype=pipeline.unet.dtype) 
+    
+    # encode to latent space
+    with torch.no_grad():
+        latent_obj = pipeline.vae.encode(obj_tensor)['latent_dist'].mean * 0.18215
+    return latent_obj
+
 def seg_mask_from_z0(x0_image, sam_predictor, large_bbox, DEVICE):
     # seg the mask
     masks = segment(sam_predictor, x0_image, large_bbox)
@@ -143,7 +166,64 @@ class SGPipeline(StableDiffusionPipeline):
         bg_pred = self.unet_forward(latent_model_input, t, encoder_hidden_states=reg_prompt_embeds_bg).sample
         noise_pred = torch.where(fg_blend_mask, noise_pred, bg_pred)
         return noise_pred
-        
+
+    # def attn_modulated_forward(self, latent_model_input, i, t, reg_prompt_embeds_arr, text_embeddings, fg_blend_mask):
+    #     """
+    #     Insert a manual object (like a hat) into the latent at the current timestep
+    #     without letting old foreground predictions interfere.
+    #     """
+
+    #     # 1️⃣ Load object image and resize to original image resolution
+    #     obj_img = Image.open("inputs/hat.png").convert("RGB")
+    #     obj_img = obj_img.resize((latent_model_input.shape[-1]*8, latent_model_input.shape[-2]*8))  # assuming latent 1/8th of image
+
+    #     transform = transforms.Compose([
+    #         transforms.ToTensor(),
+    #         transforms.Normalize([0.5]*3, [0.5]*3)
+    #     ])
+    #     obj_tensor = transform(obj_img).unsqueeze(0).to(self._execution_device, dtype=self.unet.dtype)
+
+    #     # 2️⃣ Encode object to latent space
+    #     with torch.no_grad():
+    #         latent_obj = self.vae.encode(obj_tensor)['latent_dist'].mean * 0.18215
+
+    #     # 3️⃣ Resize latent to match UNet latent spatial size
+    #     latent_res = latent_model_input.shape[-2:]
+    #     latent_obj = F.interpolate(latent_obj, size=latent_res, mode='bilinear', align_corners=False)
+
+    #     # 4️⃣ Add timestep-specific noise
+    #     alpha_prod_t = self.scheduler.alphas_cumprod[t]
+    #     beta_prod_t = 1 - alpha_prod_t
+    #     latent_noisy = latent_obj * alpha_prod_t**0.5 + torch.randn_like(latent_obj) * beta_prod_t**0.5
+
+    #     # 5️⃣ Prepare foreground and background predictions
+    #     reg_prompt_embeds_fgs, reg_prompt_embeds_bg = reg_prompt_embeds_arr[:-1], reg_prompt_embeds_arr[-1]
+
+    #     # Foreground objects (optional attention modifications)
+    #     if self.editor.use_multi_sampler and i < self.editor.multi_step:
+    #         noise_pred = None
+    #         for rg_i, (rg_embeds, mask) in enumerate(zip(reg_prompt_embeds_fgs, self.editor.layouts)):
+    #             rg_pred = self.unet_forward(latent_model_input, t, encoder_hidden_states=rg_embeds, rg_i=rg_i).sample
+
+    #             # Only apply old foreground outside the manual object mask
+    #             effective_mask = mask.clone()
+    #             mask_resized = F.interpolate(fg_blend_mask.float(), size=mask.shape[-2:], mode='nearest') > 0
+    #             effective_mask[mask_resized[0,0]] = 0  # zero out manual object area
+    #             noise_pred = rg_pred if rg_i == 0 else torch.where(effective_mask[None,:,:]==1, rg_pred, noise_pred)
+    #     else:
+    #         noise_pred = self.unet_forward(latent_model_input, t, encoder_hidden_states=text_embeddings, rg_i=-1).sample
+
+    #     # Background prediction
+    #     bg_pred = self.unet_forward(latent_model_input, t, encoder_hidden_states=reg_prompt_embeds_bg).sample
+
+    #     # 6️⃣ Blend manual object into masked region
+    #     mask_resized = F.interpolate(fg_blend_mask.float(), size=latent_res, mode='nearest') > 0
+    #     if mask_resized.dim() == 3:
+    #         mask_resized = mask_resized.unsqueeze(1)
+    #     noise_pred = torch.where(mask_resized, latent_noisy, bg_pred)
+
+    #     return noise_pred
+    
     @torch.no_grad()
     def __call__(
         self,

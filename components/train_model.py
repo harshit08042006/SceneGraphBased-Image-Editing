@@ -192,6 +192,7 @@ class DreamBoothDataset(Dataset):
         object_details = []
         for i, (mask, prompt) in enumerate(mask_with_captions):
             curr_mask = Image.open(mask)
+            curr_mask = curr_mask.resize((self.size, self.size), Image.NEAREST)
             instance_mask = self.mask_transforms(curr_mask)[0, None, None, ...]
             self.instance_masks.append(instance_mask)
 
@@ -350,7 +351,6 @@ class SpatialDreambooth:
             log_with=self.args.report_to,
             logging_dir=logging_dir,
         )
-
         if (
             self.args.train_text_encoder
             and self.args.gradient_accumulation_steps > 1
@@ -505,9 +505,18 @@ class SpatialDreambooth:
         else:
             # Initialize new tokens randomly
             token_embeds = self.text_encoder.get_input_embeddings().weight.data
-            token_embeds[-self.args.num_of_assets :] = token_embeds[
-                -3 * self.args.num_of_assets : -2 * self.args.num_of_assets
-            ]
+            num_assets = self.args.num_of_assets
+            if num_assets > 0:
+                src = token_embeds[-3 * num_assets : -2 * num_assets]
+                tgt = token_embeds[-num_assets :]
+
+                if src.shape[0] == tgt.shape[0] and src.shape[0] > 0:
+                    token_embeds[-num_assets:] = src.clone()
+                else:
+                    print(f"[Warning] Source shape {src.shape} does not match target shape {tgt.shape}. Skipping assignment.")
+            else:
+                print("[Info] num_of_assets is 0 → no embeddings to copy.")
+
 
         # Set validation scheduler for logging
         self.validation_scheduler = DDIMScheduler(
@@ -669,9 +678,10 @@ class SpatialDreambooth:
                 self.args.num_train_epochs * num_update_steps_per_epoch
             )
         # Afterwards we recalculate our number of training epochs
-        self.args.num_train_epochs = math.ceil(
-            self.args.max_train_steps / num_update_steps_per_epoch
-        )
+        # self.args.num_train_epochs = math.ceil(
+        #     self.args.max_train_steps / num_update_steps_per_epoch
+        # )
+        self.args.num_train_epochs = 1000
 
         if len(self.args.initializer_tokens) > 0:
             # Only for logging
@@ -859,8 +869,9 @@ class SpatialDreambooth:
                             max_masks = torch.max(
                                 batch["instance_masks"], axis=1
                             ).values
+                            target_size = model_pred.shape[-2:]
                             downsampled_mask = F.interpolate(
-                                input=max_masks, size=(64, 64)
+                                input=max_masks, size=target_size
                             )
                             model_pred = model_pred * downsampled_mask
                             target = target * downsampled_mask
@@ -884,8 +895,9 @@ class SpatialDreambooth:
                             max_masks = torch.max(
                                 batch["instance_masks"], axis=1
                             ).values
+                            target_size = model_pred.shape[-2:]
                             downsampled_mask = F.interpolate(
-                                input=max_masks, size=(64, 64)
+                                input=max_masks, size=target_size
                             )
                             model_pred = model_pred * downsampled_mask
                             target = target * downsampled_mask
@@ -1173,7 +1185,7 @@ class SpatialDreambooth:
 
         Image.fromarray(images[0]).save(path)
 
-
+#input: mask_output_dir, update_scene_graph_path, model_save_dir
 def concept_learning(input_path, json_path, output_dir):
     args = parse_args(input_path, json_path, output_dir)
     db = SpatialDreambooth(args)

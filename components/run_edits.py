@@ -14,6 +14,9 @@ from utils.Attention.attn_utils import AttentionBase, MutualSelfAttentionControl
 from utils.Attention.attn_processor import register_attention_control
 from utils.basic_utils import load_torch_image, bbox2layouts, parse_text, region_prompts, dilate_mask, erase_on_image_level
 
+
+
+
 class Generator():
     def __init__(self, model_path, sam_predictor, device, weight_dtype):
         self.weight_dtype = weight_dtype
@@ -35,11 +38,16 @@ class Generator():
         )
         pipeline = pipeline.to(device)
         return pipeline
+    
 
+    
     def dense_forward(self, editor, prompt, regional_prompts, bg_latents, save_dir, seed,
                       bg_preserve_start=25, bg_preserve_end=45):
         register_attention_control(self.pipeline, editor)
         generator = torch.Generator(device='cuda').manual_seed(seed)
+
+        
+
     
         image, latents_list, vis_image, fg_blend_mask = self.pipeline(
             editor=editor,

@@ -1,116 +1,102 @@
-import base64
-import requests
-from io import BytesIO
 import os
-from dotenv import load_dotenv
+import requests
+import base64
+from io import BytesIO
+from PIL import Image
 from openai import OpenAI
+from dotenv import load_dotenv
 
-# OpenAI API Key
+# -------------------------------
+# Load API key from .env
+# -------------------------------
 load_dotenv()
-api_key = os.getenv("OPENAI_API_KEY")
+HF_TOKEN = os.getenv("HUGGINGFACE_API_KEY")
+print(HF_TOKEN)  # make sure your .env has HF_TOKEN=<your_api_key>
+if not HF_TOKEN:
+    raise ValueError("Set your Hugging Face API key in .env as HF_TOKEN")
 
-# Function to encode the image
+# -------------------------------
+# API endpoints
+# -------------------------------
+
+
+headers = {
+    "Authorization": f"Bearer {HF_TOKEN}",
+    "Content-Type": "application/json"
+}
+
+client = OpenAI(
+    base_url="https://router.huggingface.co/v1",
+    api_key=HF_TOKEN
+)
+
+# -------------------------------
+# Helper: encode local image to base64
+# -------------------------------
 def encode_image(img, size=(512, 512)):
-    # Resize the image
     img = img.resize(size)
-
-    # Save the resized image to a byte buffer
     buffer = BytesIO()
     img.save(buffer, format="JPEG")
     buffer.seek(0)
-
-    # Encode the image
-    return base64.b64encode(buffer.read()).decode('utf-8')
+    return base64.b64encode(buffer.read()).decode("utf-8")
 
 
+# -------------------------------
+# Chat_w_Vision for Qwen
+# -------------------------------
 class Chat_w_Vision:
     def __init__(self, img) -> None:
+        """
+        image_path: local path to the image
+        """
         self.base64_image = encode_image(img)
-        self.headers = {
-          "Content-Type": "application/json",
-          "Authorization": f"Bearer {api_key}"
-        }
         self.messages = []
-        self.gpt_history = []
-    
-    def create_initial_message(self, question):
-        new_message = {
+        self.history = []
+
+    def create_initial_message(self, question: str):
+        msg = {
             "role": "user",
             "content": [
-              {
-                "type": "text",
-                "text": question
-              },
-              {
-                "type": "image_url",
-                "image_url": {
-                  "url": f"data:image/jpeg;base64,{self.base64_image}"
-                }
-              }
-            ]
-          }
-        self.messages.append(new_message)
-    
-    def create_follow_message(self, question):
-        new_message = {
-            "role": "user",
-            "content": [
-                {
-                "type": "text",
-                "text": question
-                }
+                {"type": "text", "text": question},
+                {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{self.base64_image}"}}
             ]
         }
-        self.messages.append(new_message)
-    
-    def add_message(self, message):
-        self.messages.append(message)
-    
-    def ask_GPT(self, question, show_chats=False):
-        if len(self.messages) == 0:
+        self.messages.append(msg)
+
+    def create_follow_message(self, question: str):
+        msg = {"role": "user", "content": [{"type": "text", "text": question}]}
+        self.messages.append(msg)
+
+    def ask_GPT(self, question: str, show_chats=True):
+        if not self.messages:
             self.create_initial_message(question)
         else:
             self.create_follow_message(question)
-        
-        self.payload = {
-          "model": "gpt-4-vision-preview",
-          "messages": self.messages,
-          "max_tokens": 300
+
+        payload = {
+            "messages": self.messages,
+            "model": "Qwen/Qwen3-VL-235B-A22B-Instruct:novita",
+            "max_tokens": 100
         }
-        response = requests.post("https://api.openai.com/v1/chat/completions", headers=self.headers, json=self.payload).json()
-        gpt_message = response["choices"][0]["message"]
 
-        if "choices" not in response:
-            print("GPT refuse to reply. You might not have sufficient money in your account.")
-            return None
-        
-        self.gpt_history.append(gpt_message["content"])
-        self.add_message(gpt_message)
+        completion = client.chat.completions.create(
+            model="Qwen/Qwen3-VL-235B-A22B-Instruct:novita",
+            messages = self.messages
+        )
 
-        if show_chats:
-            print(f"Agent: {question}")
-            print("=============================")
-            print(f"LLM: {gpt_message['content']}")
-            print("=============================")
-            
-        return gpt_message["content"]
-    
+        # resp = requests.post(QWEN_API_URL, headers=headers, json=payload)
+        # try:
+        #     response = resp.json()
+        # except Exception as e:
+        #     print("Error decoding Qwen response:", e)
+        #     print("Raw response:", resp.text)
+        #     return None
 
-class Chat:
-    def __init__(self) -> None:
-      self.client = OpenAI()
-      self.messages = []
-
-    def add_message(self, message):
-        self.messages.append({"role": "user", "content": message})
-
-    def ask_GPT(self, question, show_chats=False):
-        self.add_message(question)
-        response = self.client.chat.completions.create(
-                model="gpt-4-0125-preview",
-                messages=self.messages,
-            )
-        gpt_message = response.choices[0].message
+        # if "error" in response:
+        #     print("Qwen API error:", response["error"])
+        #     return None
+        gpt_message = completion.choices[0].message
+        self.history.append(gpt_message)
         self.messages.append(gpt_message)
 
         if show_chats:
@@ -120,3 +106,53 @@ class Chat:
             print("=============================")
 
         return gpt_message.content
+
+
+# -------------------------------
+# Chat for QWEN text-only
+# -------------------------------
+class Chat:
+    def __init__(self):
+        self.messages = []
+        self.history = []
+        
+
+    def add_message(self, message: str):
+        self.messages.append({"role": "user", "content": message})
+
+    def ask_GPT(self, question: str, show_chats=True):
+        self.add_message(question)
+
+        # payload = {
+        #     "inputs": question,
+        #     "model": "featherless-ai/LLaMA-2-7B",
+        # }
+
+        # resp = requests.post(LLAMA_API_URL, headers=headers, json=payload)
+        completion = client.chat.completions.create(
+            model="Qwen/Qwen3-235B-A22B-Instruct-2507:nebius",
+            messages=self.messages,
+        )
+
+        # try:
+        #     response = resp.json()
+        # except Exception as e:
+        #     print("Error decoding LLaMA response:", e)
+        #     return None
+
+        # if "error" in response:
+        #     print("LLaMA API error:", response["error"])
+        #     return None
+
+        gpt_message = completion.choices[0].message
+        self.history.append(gpt_message)
+        self.messages.append(gpt_message)
+
+        if show_chats:
+            print(f"Agent: {question}")
+            print("=============================")
+            print(f"LLM: {gpt_message.content}")
+            print("=============================")
+
+        return gpt_message.content
+
